@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AICO API テストクライアント</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background-color: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+        }
+
+        .form-group {
+            margin-bottom: 15px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: 500;
+            color: #374151;
+        }
+
+        input[type="text"],
+        select,
+        textarea {
+            width: 100%;
+            padding: 8px 12px;
+            border: 1px solid #d1d5db;
+            border-radius: 6px;
+            font-size: 14px;
+            line-height: 1.5;
+        }
+
+        input[type="file"] {
+            width: 100%;
+            padding: 8px 0;
+        }
+
+        textarea {
+            min-height: 100px;
+            resize: vertical;
+        }
+
+        button {
+            background-color: #4f46e5;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 6px;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        button:hover {
+            background-color: #4338ca;
+        }
+
+        button:disabled {
+            background-color: #9ca3af;
+            cursor: not-allowed;
+        }
+
+        .message {
+            margin-top: 20px;
+            padding: 12px;
+            background-color: #f3f4f6;
+            border-radius: 6px;
+            font-size: 14px;
+            color: #374151;
+        }
+
+        .error {
+            background-color: #fee2e2;
+            color: #991b1b;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>AICO API テストクライアント（管理画面用）</h1>
+
+        <div class="form-group">
+            <label for="aicoId">AICO ID:</label>
+            <input type="text" id="aicoId" required placeholder="例: aico001">
+        </div>
+
+        <div class="form-group">
+            <label for="messageId">メッセージID:</label>
+            <input type="text" id="messageId" required placeholder="例: msg123">
+        </div>
+
+        <div class="form-group">
+            <label for="speaker">発話者:</label>
+            <select id="speaker" required>
+                <option value="user">ユーザー</option>
+                <option value="aico">AICO</option>
+            </select>
+        </div>
+
+        <div class="form-group">
+            <label for="message">メッセージ:</label>
+            <textarea id="message" required placeholder="メッセージを入力..."></textarea>
+        </div>
+
+        <div class="form-group">
+            <label for="file">添付ファイル:</label>
+            <input type="file" id="file">
+        </div>
+
+        <button id="sendMessage">送信</button>
+
+        <div id="messages"></div>
+    </div>
+
+    <script>
+        const API_URL = 'http://localhost:3000/api';
+        let tokenRefreshInterval;
+
+        // 認証
+        async function authenticate() {
+            try {
+                const response = await fetch(`${API_URL}/auth/login`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        username: 'admin',
+                        password: 'admin123'
+                    })
+                });
+
+                if (!response.ok) {
+                    throw new Error('認証に失敗しました');
+                }
+
+                const data = await response.json();
+                localStorage.setItem('auth_token', data.token);
+                console.log('Authentication successful');
+            } catch (error) {
+                console.error('Authentication error:', error);
+                throw error;
+            }
+        }
+
+        // 端末ID取得
+        async function getTerminalId(aicoId) {
+            try {
+                const token = localStorage.getItem('auth_token');
+                if (!token) {
+                    throw new Error('認証トークンがありません');
+                }
+
+                const response = await fetch(`${API_URL}/terminals`, {
+                    headers: {
+                        'Authorization': `Bearer ${token}`
+                    }
+                });
+
+                if (!response.ok) {
+                    throw new Error('端末情報の取得に失敗しました');
+                }
+
+                const terminals = await response.json();
+                const terminal = terminals.find(t => t.aicoId === aicoId);
+
+                if (!terminal) {
+                    throw new Error('指定されたAICO IDの端末が見つかりません');
+                }
+
+                return terminal.id;
+            } catch (error) {
+                console.error('Terminal lookup error:', error);
+                throw error;
+            }
+        }
+
+        // メッセージ送信
+        document.getElementById('sendMessage').addEventListener('click', async () => {
+            const aicoId = document.getElementById('aicoId').value;
+            const messageId = document.getElementById('messageId').value;
+            const speaker = document.getElementById('speaker').value;
+            const message = document.getElementById('message').value;
+            const file = document.getElementById('file').files[0];
+
+            if (!aicoId || !messageId || !message) {
+                const messageDiv = document.createElement('div');
+                messageDiv.className = 'message error';
+                messageDiv.textContent = '必須項目を入力してください';
+                document.getElementById('messages').prepend(messageDiv);
+                return;
+            }
+
+            try {
+                const terminalId = await getTerminalId(aicoId);
+                const token = localStorage.getItem('auth_token');
+
+                const formData = new FormData();
+                formData.append('message_id', messageId);
+                formData.append('speaker', speaker);
+                formData.append('message', message);
+                if (file) {
+                    formData.append('file', file);
+                }
+
+                const response = await fetch(`${API_URL}/terminals/${terminalId}/message`, {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${token}`,
+                    },
+                    body: formData,
+                });
+
+                if (!response.ok) {
+                    throw new Error('メッセージの送信に失敗しました');
+                }
+
+                const result = await response.json();
+                console.log('Message sent:', result);
+
+                document.getElementById('messageId').value = '';
+                document.getElementById('message').value = '';
+                document.getElementById('file').value = '';
+
+                const messageDiv = document.createElement('div');
+                messageDiv.className = 'message';
+                const lines = [];
+                lines.push('メッセージを送信しました');
+                if (result.mediaUrl) {
+                    lines.push(`mediaUrl: ${result.mediaUrl}`);
+                }
+                if (result.url) {
+                    lines.push(`url: ${result.url}`);
+                }
+                messageDiv.innerHTML = lines
+                    .map((t) => {
+                        if (t.startsWith('url: ')) {
+                            const u = t.slice(5);
+                            return `url: <a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`;
+                        }
+                        if (t.startsWith('mediaUrl: ')) {
+                            const m = t.slice(10);
+                            return `mediaUrl: <a href="${m}" target="_blank" rel="noopener noreferrer">${m}</a>`;
+                        }
+                        return t;
+                    })
+                    .join('<br/>');
+                document.getElementById('messages').prepend(messageDiv);
+            } catch (error) {
+                console.error('Send message error:', error);
+                const messageDiv = document.createElement('div');
+                messageDiv.className = 'message error';
+                messageDiv.textContent = error.message;
+                document.getElementById('messages').prepend(messageDiv);
+            }
+        });
+
+        // 初期認証とトークンの定期更新
+        authenticate().catch(error => {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message error';
+            messageDiv.textContent = `認証エラー: ${error.message}`;
+            document.getElementById('messages').prepend(messageDiv);
+        });
+        tokenRefreshInterval = setInterval(authenticate, 20 * 60 * 1000);
+
+        // クリーンアップ
+        window.addEventListener('beforeunload', () => {
+            clearInterval(tokenRefreshInterval);
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,138 @@
+# PM2インストールマニュアル
+
+## 前提条件
+- Windows 11
+- Node.js 18以上がインストール済み
+- 管理者権限でPowerShellを実行
+
+## インストール手順
+
+1. 既存のPM2プロセスの停止（存在する場合）
+```powershell
+taskkill /F /IM pm2.exe /T
+taskkill /F /IM node.exe /T
+```
+
+2. PM2関連ファイルの削除（クリーンインストール用）
+```powershell
+Remove-Item -Path "$env:USERPROFILE\.pm2" -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -Path "$env:APPDATA\npm\node_modules\pm2*" -Recurse -Force -ErrorAction SilentlyContinue
+```
+
+3. PM2のグローバルインストール
+```powershell
+npm install -g pm2
+```
+
+4. PM2 Windows Startup のインストール
+```powershell
+npm install -g @jessety/pm2-installer
+pm2-installer install
+```
+
+5. ecosystem.config.jsの作成
+```powershell
+@'
+module.exports = {
+  apps: [{
+    name: "aico-management",
+    script: "./dist/server/index.js",
+    instances: 1,
+    autorestart: true,
+    watch: false,
+    max_memory_restart: "1G",
+    env: {
+      NODE_ENV: "production",
+      PORT: 3000
+    }
+  }]
+};
+'@ | Out-File -FilePath "ecosystem.config.js" -Encoding UTF8
+```
+
+6. アプリケーションのビルド
+```powershell
+npm run build
+```
+
+7. PM2でアプリケーションを起動
+```powershell
+pm2 start ecosystem.config.js
+```
+
+8. PM2の設定を保存（自動起動用）
+```powershell
+pm2 save
+```
+
+9. PM2サービスの開始
+```powershell
+Start-Service PM2
+```
+
+10. 動作確認
+```powershell
+pm2 status
+pm2 logs
+```
+
+## アンインストール手順
+
+1. PM2プロセスの停止
+```powershell
+pm2 stop all
+pm2 kill
+```
+
+2. PM2サービスの停止と削除
+```powershell
+Stop-Service PM2
+pm2-startup uninstall
+```
+
+3. PM2関連プロセスの強制終了
+```powershell
+taskkill /F /IM pm2.exe /T
+taskkill /F /IM node.exe /T
+```
+
+4. PM2のグローバルアンインストール
+```powershell
+npm uninstall -g pm2 @jessety/pm2-installer
+```
+
+5. PM2関連ファイルの削除
+```powershell
+Remove-Item -Path "$env:USERPROFILE\.pm2" -Recurse -Force
+Remove-Item -Path "$env:APPDATA\npm\node_modules\pm2*" -Recurse -Force
+```
+
+## トラブルシューティング
+
+1. サービス起動エラーの場合
+```powershell
+net stop PM2
+net start PM2
+```
+
+2. アプリケーション起動エラーの場合
+```powershell
+pm2 delete all
+pm2 start ecosystem.config.js
+pm2 save
+```
+
+3. ログの確認
+```powershell
+pm2 logs
+```
+
+4. PM2ステータス確認
+```powershell
+pm2 status
+```
+
+5. システムの再起動が必要な場合
+```powershell
+Restart-Computer
+```
